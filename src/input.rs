@@ -8,6 +8,15 @@ pub const DOUBLE_TAP: Duration = Duration::from_millis(550);
 #[derive(Default)]
 pub struct KanaKeyTiming {
     last_down_ms: Option<u64>,
+    last_selected_tap_ms: Option<u64>,
+    native_activation_pending: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NativeKanaAction {
+    SendKana,
+    Reselect,
+    Suppress,
 }
 
 impl KanaKeyTiming {
@@ -27,6 +36,49 @@ impl KanaKeyTiming {
         }
         self.observe(now_ms);
         true
+    }
+
+    pub fn cancel_retry(&mut self) {
+        self.last_selected_tap_ms = None;
+        self.native_activation_pending = false;
+    }
+
+    pub fn observe_native_activation(&mut self, now_ms: u64) {
+        self.last_selected_tap_ms = None;
+        self.native_activation_pending = true;
+        self.observe(now_ms);
+    }
+
+    pub fn native_action(&mut self, now_ms: u64, already_selected: bool) -> NativeKanaAction {
+        if !already_selected {
+            // From English, let macOS route Kana to the last Japanese IME.
+            // A new English-to-Japanese switch must not wait for the quiet
+            // period, but another right tap before TIS catches up must wait.
+            self.last_selected_tap_ms = None;
+            if self.native_activation_pending && !self.reserve(now_ms) {
+                return NativeKanaAction::Suppress;
+            }
+            self.observe_native_activation(now_ms);
+            return NativeKanaAction::SendKana;
+        }
+
+        self.native_activation_pending = false;
+        // Allow a deliberate retry after the Kana quiet period, as well as
+        // a series of faster taps. Never send two recovery Kana keys inside
+        // Mozc's double-tap window, even across a source change.
+        const RETRY_WINDOW_MS: u64 = 1_500;
+        let retry = self
+            .last_selected_tap_ms
+            .is_some_and(|last| now_ms.saturating_sub(last) <= RETRY_WINDOW_MS);
+        self.last_selected_tap_ms = Some(now_ms);
+        if !self.reserve(now_ms) {
+            return NativeKanaAction::Suppress;
+        }
+        if retry {
+            self.cancel_retry();
+            return NativeKanaAction::Reselect;
+        }
+        NativeKanaAction::SendKana
     }
 }
 
@@ -774,6 +826,96 @@ mod tests {
         kana_timing.observe(2_000);
         assert!(!kana_timing.reserve(2_001));
         assert!(kana_timing.reserve(2_551));
+    }
+
+    #[test]
+    fn google_activation_from_english_uses_native_kana_even_after_a_recent_switch() {
+        let mut timing = KanaKeyTiming::default();
+        timing.observe(1_000);
+        assert_eq!(
+            timing.native_action(1_010, false),
+            NativeKanaAction::SendKana
+        );
+        assert_eq!(
+            timing.native_action(1_100, true),
+            NativeKanaAction::Suppress
+        );
+        timing.cancel_retry(); // A left Command or physical key.
+        assert_eq!(
+            timing.native_action(1_200, false),
+            NativeKanaAction::SendKana
+        );
+        assert_eq!(
+            timing.native_action(1_750, true),
+            NativeKanaAction::Suppress
+        );
+    }
+
+    #[test]
+    fn repeated_right_taps_reconnect_an_already_selected_google_source() {
+        let mut timing = KanaKeyTiming::default();
+        assert_eq!(
+            timing.native_action(1_000, true),
+            NativeKanaAction::SendKana
+        );
+        for now in [1_100, 1_300, 1_500, 1_550] {
+            assert_eq!(timing.native_action(now, true), NativeKanaAction::Suppress);
+        }
+        assert_eq!(
+            timing.native_action(1_551, true),
+            NativeKanaAction::Reselect
+        );
+        assert_eq!(
+            timing.native_action(1_600, true),
+            NativeKanaAction::Suppress
+        );
+        assert_eq!(
+            timing.native_action(2_101, true),
+            NativeKanaAction::Suppress
+        );
+    }
+
+    #[test]
+    fn google_reconnection_requires_a_retry_without_intervening_input() {
+        let mut timing = KanaKeyTiming::default();
+        assert_eq!(
+            timing.native_action(1_000, true),
+            NativeKanaAction::SendKana
+        );
+        timing.cancel_retry(); // Typing, click, selection or shortcut.
+        assert_eq!(
+            timing.native_action(1_551, true),
+            NativeKanaAction::SendKana
+        );
+        assert_eq!(
+            timing.native_action(3_052, true),
+            NativeKanaAction::SendKana
+        );
+        assert_eq!(
+            timing.native_action(3_800, true),
+            NativeKanaAction::Reselect
+        );
+    }
+
+    #[test]
+    fn repeated_native_activation_waits_if_the_source_menu_has_not_updated() {
+        let mut timing = KanaKeyTiming::default();
+        assert_eq!(
+            timing.native_action(1_000, false),
+            NativeKanaAction::SendKana
+        );
+        for now in [1_001, 1_200, 1_550] {
+            assert_eq!(timing.native_action(now, false), NativeKanaAction::Suppress);
+        }
+        assert_eq!(
+            timing.native_action(1_551, false),
+            NativeKanaAction::SendKana
+        );
+        timing.cancel_retry();
+        assert_eq!(
+            timing.native_action(1_600, false),
+            NativeKanaAction::SendKana
+        );
     }
 
     #[test]

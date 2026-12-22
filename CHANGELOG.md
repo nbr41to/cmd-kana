@@ -4,6 +4,11 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ## [Unreleased]
 
+## [0.10.6] - 2026-12-22
+
+- Use native Kana activation when switching to Google Japanese Input or Mozc, avoiding the background input-source selection that can leave the focused IME in direct input.
+- Allow repeated right Command taps to reselect English and activate Japanese again when Japanese is already shown. Preserve the Kana quiet period and cancel the retry on typing, clicks or other shortcuts.
+
 ## [0.10.5] - 2026-11-27
 
 - Reactivate Japanese input on a right Command tap when macOS already shows Japanese but the focused IME is still typing Roman text.

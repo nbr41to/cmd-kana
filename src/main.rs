@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 mod input;
 mod update;
-use input::{hiragana_text, roman_text, Action, InputState, KanaKeyTiming, RecordedKey, Side};
+use input::{
+    hiragana_text, roman_text, Action, InputState, KanaKeyTiming, NativeKanaAction, RecordedKey,
+    Side,
+};
 
 type CFTypeRef = *const c_void;
 type CFStringRef = *const c_void;
@@ -79,7 +82,8 @@ extern "C" {
     fn show_update_install_error(message: *const c_char);
     fn replace_previous_text(expected_utf8: *const c_char, replacement_utf8: *const c_char)
         -> bool;
-    fn select_japanese_input_source(changed: *mut bool) -> bool;
+    fn prepare_japanese_input_source(already_selected: *mut bool, native_kana: *mut bool) -> bool;
+    fn select_english_input_source_for_recovery() -> bool;
     fn uses_native_english_conversion() -> bool;
     fn getuid() -> u32;
     fn kill(pid: c_int, signal: c_int) -> c_int;
@@ -195,6 +199,53 @@ unsafe fn post_switch_key(keycode: u16, proxy: Option<CGEventTapProxy>) {
     }
 }
 
+unsafe fn switch_to_japanese(proxy: CGEventTapProxy) {
+    let mut already_selected = false;
+    let mut native_kana = false;
+    if !prepare_japanese_input_source(&mut already_selected, &mut native_kana) {
+        return;
+    }
+    let mutex = STATE.get().unwrap();
+    let action = {
+        let mut state = mutex.lock().unwrap();
+        state.input.japanese_source_selected(!already_selected);
+        if native_kana {
+            state
+                .kana_timing
+                .native_action(elapsed_ms(), already_selected)
+        } else {
+            state.kana_timing.cancel_retry();
+            if already_selected && state.kana_timing.reserve(elapsed_ms()) {
+                NativeKanaAction::SendKana
+            } else {
+                NativeKanaAction::Suppress
+            }
+        }
+    };
+
+    match action {
+        NativeKanaAction::SendKana => {
+            // Google/Mozc needs the normal HID path so that macOS can
+            // activate the IME for the focused application.
+            post_switch_key(
+                input::JIS_KANA,
+                if native_kana { None } else { Some(proxy) },
+            );
+        }
+        NativeKanaAction::Reselect => {
+            if select_english_input_source_for_recovery() {
+                // The source now shows English. Kana can perform a real
+                // transition instead of reaching the same IME twice.
+                post_switch_key(input::JIS_KANA, None);
+                let mut state = mutex.lock().unwrap();
+                state.kana_timing.observe_native_activation(elapsed_ms());
+                state.input.japanese_source_selected(true);
+            }
+        }
+        NativeKanaAction::Suppress => {}
+    }
+}
+
 unsafe fn replace_with_english(keys: Vec<RecordedKey>) {
     let Some(roman) = roman_text(&keys) else {
         return;
@@ -223,6 +274,7 @@ extern "C" fn event_callback(
                 // Releases and composition boundaries may have been missed.
                 state.input = InputState::default();
                 state.kana_timing.observe(elapsed_ms());
+                state.kana_timing.cancel_retry();
                 if let Some(tap) = state.tap {
                     CGEventTapEnable(tap, true);
                 }
@@ -240,6 +292,11 @@ extern "C" fn event_callback(
             match event_type {
                 FLAGS_CHANGED => {
                     let flags = CGEventGetFlags(event);
+                    if keycode != input::RIGHT_COMMAND
+                        || flags & (SHIFT_FLAG | CONTROL_FLAG | OPTION_FLAG) != 0
+                    {
+                        state.kana_timing.cancel_retry();
+                    }
                     if keycode == input::LEFT_COMMAND {
                         state
                             .input
@@ -253,8 +310,9 @@ extern "C" fn event_callback(
                     );
                 }
                 KEY_DOWN => {
+                    state.kana_timing.cancel_retry();
                     if keycode == i64::from(input::JIS_KANA) {
-                        state.kana_timing.observe(elapsed_ms());
+                        state.kana_timing.observe_native_activation(elapsed_ms());
                     }
                     let flags = CGEventGetFlags(event);
                     state.input.key_down(
@@ -265,6 +323,7 @@ extern "C" fn event_callback(
                 }
                 LEFT_MOUSE_DOWN | RIGHT_MOUSE_DOWN | OTHER_MOUSE_DOWN => {
                     state.input.interrupt_recording();
+                    state.kana_timing.cancel_retry();
                 }
                 _ => {}
             }
@@ -272,21 +331,7 @@ extern "C" fn event_callback(
 
         match action {
             Some(Action::Switch(Side::English)) => post_switch_key(JIS_EISU, None),
-            Some(Action::Switch(Side::Japanese)) => {
-                let mut changed = false;
-                if select_japanese_input_source(&mut changed) {
-                    let reactivate = STATE.get().is_some_and(|state| {
-                        let mut state = state.lock().unwrap();
-                        state.input.japanese_source_selected(changed);
-                        !changed && state.kana_timing.reserve(elapsed_ms())
-                    });
-                    if reactivate {
-                        // The menu may already show Japanese while the focused
-                        // IME remains in Roman mode. Deliver one Kana in order.
-                        post_switch_key(input::JIS_KANA, Some(proxy));
-                    }
-                }
-            }
+            Some(Action::Switch(Side::Japanese)) => switch_to_japanese(proxy),
             Some(Action::ReplaceWithEnglish(keys)) => replace_with_english(keys),
             Some(Action::NativeEnglishDoubleTap) => {
                 // Google's native double-tap window is 500 ms, while ours is

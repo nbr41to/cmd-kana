@@ -9,14 +9,40 @@ extern bool start_event_monitoring(void);
 extern bool is_event_monitoring(void);
 extern void mark_update_ready(void);
 
-bool select_japanese_input_source(bool *changed) {
+static bool is_google_or_mozc(TISInputSourceRef source) {
+    CFTypeRef identifier = TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+    return identifier && CFGetTypeID(identifier) == CFStringGetTypeID() &&
+        (CFEqual(identifier, CFSTR("com.google.inputmethod.Japanese")) ||
+         CFEqual(identifier, CFSTR("org.mozc.inputmethod.Japanese")) ||
+         CFStringHasPrefix((CFStringRef)identifier, CFSTR("com.google.inputmethod.Japanese.")) ||
+         CFStringHasPrefix((CFStringRef)identifier, CFSTR("org.mozc.inputmethod.Japanese.")));
+}
+
+bool prepare_japanese_input_source(bool *alreadySelected, bool *nativeKana) {
     TISInputSourceRef source = TISCopyInputSourceForLanguage(CFSTR("ja"));
     if (!source) return false;
 
-    bool alreadySelected = TISGetInputSourceProperty(source,
+    *alreadySelected = TISGetInputSourceProperty(source,
         kTISPropertyInputSourceIsSelected) == kCFBooleanTrue;
-    bool succeeded = alreadySelected || TISSelectInputSource(source) == noErr;
-    *changed = succeeded && !alreadySelected;
+    *nativeKana = is_google_or_mozc(source);
+
+    // A background TIS selection can update the menu without activating
+    // Google's input controller in the focused app. Let the system handle
+    // the native Kana event while the previous source is still selected.
+    bool succeeded = *nativeKana || *alreadySelected || TISSelectInputSource(source) == noErr;
+    CFRelease(source);
+    return succeeded;
+}
+
+bool select_english_input_source_for_recovery(void) {
+    // Preserve the user's last ASCII-capable source (including Google Roman).
+    // Selecting it avoids a synthetic Eisu double tap and lets macOS route
+    // the next Kana as an actual input source change.
+    TISInputSourceRef source = TISCopyCurrentASCIICapableKeyboardInputSource();
+    if (!source) return false;
+    bool selected = TISGetInputSourceProperty(source,
+        kTISPropertyInputSourceIsSelected) == kCFBooleanTrue;
+    bool succeeded = !selected && TISSelectInputSource(source) == noErr;
     CFRelease(source);
     return succeeded;
 }
@@ -24,12 +50,7 @@ bool select_japanese_input_source(bool *changed) {
 bool uses_native_english_conversion(void) {
     TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
     if (!source) return false;
-    CFTypeRef identifier = TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
-    bool native = identifier && CFGetTypeID(identifier) == CFStringGetTypeID() &&
-        (CFEqual(identifier, CFSTR("com.google.inputmethod.Japanese")) ||
-         CFEqual(identifier, CFSTR("org.mozc.inputmethod.Japanese")) ||
-         CFStringHasPrefix((CFStringRef)identifier, CFSTR("com.google.inputmethod.Japanese.")) ||
-         CFStringHasPrefix((CFStringRef)identifier, CFSTR("org.mozc.inputmethod.Japanese.")));
+    bool native = is_google_or_mozc(source);
     CFRelease(source);
     return native;
 }

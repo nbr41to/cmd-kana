@@ -64,13 +64,13 @@ cmd-kanaは、JISキーボードの「英数」「かな」に近い操作をUS�
 
 公式の配布先は、このリポジトリの[GitHub Releases](https://github.com/nbr41to/cmd-kana/releases)です。公開されたバージョンの変更点は[変更履歴](CHANGELOG.md)から確認できます。
 
-> **0.10.5（無料・未公証版）**
+> **0.10.6（無料・未公証版）**
 >
 > Apple Developer Programを利用せず、GitHub Releasesで配布します。Developer ID署名・Apple公証は行っていないため、初回起動時にmacOSの警告が出る場合があります。以下の「警告が表示された場合」の手順を確認してください。
 
-[**0.10.5のアプリZIPをダウンロード**](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.5/cmd-kana-0.10.5-macos.zip) · [チェックサム](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.5/cmd-kana-0.10.5-macos.zip.sha256)
+[**0.10.6のアプリZIPをダウンロード**](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.6/cmd-kana-0.10.6-macos.zip) · [チェックサム](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.6/cmd-kana-0.10.6-macos.zip.sha256)
 
-**0.10.5** の[変更点](docs/releases/v0.10.5.md)と[確認状況](docs/releases/v0.10.5-checklist.md)も参照できます。公開済みの最新版とダウンロード用ファイルは[Releases](https://github.com/nbr41to/cmd-kana/releases/latest)で確認してください。
+**0.10.6** の[変更点](docs/releases/v0.10.6.md)と[確認状況](docs/releases/v0.10.6-checklist.md)も参照できます。公開済みの最新版とダウンロード用ファイルは[Releases](https://github.com/nbr41to/cmd-kana/releases/latest)で確認してください。
 
 ### 配布版をインストールする
 
@@ -93,7 +93,7 @@ macOS 11・12では「システム環境設定 → セキュリティとプラ�
 ZIPと同じ「Assets」の `.zip.sha256` を同じフォルダへ保存すると、次のようにダウンロードの整合性を確認できます。
 
 ```sh
-shasum -a 256 -c cmd-kana-0.10.5-macos.zip.sha256
+shasum -a 256 -c cmd-kana-0.10.6-macos.zip.sha256
 ```
 
 ### ソースからビルドする
@@ -189,7 +189,9 @@ cmd-kanaは、入力切り替えと文字列の置換に必要な範囲でキー
 
 ## 仕組み
 
-左Commandの単押しはmacOS標準の仮想「英数」キーを送信します。右Commandの単押しはmacOSのAPIで最近使った日本語入力ソースを選びます。日本語が選択済みの場合は、入力欄のIMEを日本語に戻せるように仮想「かな」キーを1回送ります。短い間隔で連続すると再変換になるため、直前の物理・仮想「かな」キーから550ミリ秒を超えた場合に限ります。
+左Commandの単押しはmacOS標準の仮想「英数」キーを送信します。Google日本語入力・Mozcへの切り替えでは、macOSに仮想「かな」キーを送ってIMEを有効化します。その他のIMEではmacOSのAPIで最近使った日本語入力ソースを選びます。
+
+入力メニューが日本語を示しているのに英数が入力される場合にも、右Commandでかなの有効化を試みます。Google日本語入力・Mozcで復帰しない場合は、右Commandを続けて押すか、約0.6秒後にもう一度押すと、英数入力ソースを経由して日本語へ再接続します。日本語が選択済みの場合の連続した「かな」キーは550ミリ秒を超える間隔に制限し、意図しない再変換を防ぎます。再接続ではIMEのモードが切り替わるため、未確定文字はIMEによって確定される場合があります。
 
 Google日本語入力とMozcでは、左Commandの2回押しをIME標準の英数2回押しへ渡します。未確定文字と元のキー列をIME自身が扱うため、アプリ側で未確定文字をDeleteしたり、表示文字数を推測して置換したりしません。
 
