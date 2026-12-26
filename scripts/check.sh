@@ -7,6 +7,7 @@ MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-11.0}
 export MACOSX_DEPLOYMENT_TARGET
 
 python3 scripts/check-release.py
+python3 -m unittest discover -s tests -p 'test_release.py'
 
 mkdir -p target/tests
 cc -std=c11 -Wall -Wextra -Werror app/update_version_test.c -o target/tests/update-version

@@ -4,7 +4,7 @@
 
 cmd-kana is distributed for free through GitHub Releases **without Apple Developer Program membership**. The normal `-macos.zip` contains an ad-hoc-signed app, not a Developer ID-signed or Apple-notarized app. The signature permits integrity checks but does not establish an Apple-verified publisher identity. macOS can block its first launch until the user explicitly allows this app in Privacy & Security.
 
-The release version/build for this source tree is `0.10.6` / `30`. See [release notes](releases/v0.10.6.md) and [validation records](releases/v0.10.6-checklist.md). Keep unperformed interactive checks marked as unverified; CI success does not establish behavior in every IME or focused application.
+The release version/build for this source tree is `0.10.7` / `31`. See [release notes](releases/v0.10.7.md) and [validation records](releases/v0.10.7-checklist.md). Keep unperformed interactive checks marked as unverified; CI success does not establish behavior in every IME or focused application.
 
 ## Publish from main
 
@@ -12,7 +12,7 @@ The publication request is explicit in `.github/release.json`:
 
 ```json
 {
-  "version": "0.10.6",
+  "version": "0.10.7",
   "distribution": "unnotarized",
   "publish": true
 }
@@ -29,13 +29,13 @@ The workflow:
 3. Runs the full macOS release checks and metadata regression tests on an Apple Silicon runner with a macOS 11.0 deployment target.
 4. Builds `cmd-kana-VERSION-macos.zip` and its `.zip.sha256` file using the ad-hoc signing identity. No Apple certificate or notarization secrets are used.
 5. Verifies the actual ZIP after extraction: checksum, bundled license notices, app version/build/identifier, architecture, executable minimum OS, and code-signature integrity. Regression tests also reject corrupted ZIPs and ad-hoc ZIPs falsely labeled as notarized.
-6. Creates a draft Release, uploads both verified assets, verifies their presence, then publishes it as the latest stable Release. The tag targets the source commit that was checked out and tested.
+6. Creates a draft Release and uploads both verified assets. The draft must contain exactly the ZIP and its checksum. GitHub must report both as uploaded with the same sizes and SHA-256 digests as the local files. The workflow then publishes the latest stable Release. The tag targets the source commit that was checked out and tested.
 
 Set `publish` to `false` to prepare changes without publishing a new version. Existing public releases are immutable to this workflow: it never replaces their assets or moves their tags. Later commits with the same version are a no-op; issue a new version for fixes.
 
 ## Prepare the next version
 
-1. Choose an unused stable version such as `0.10.7`.
+1. Choose an unused stable version such as `0.10.8`.
 2. Update `Cargo.toml`, `Cargo.lock`, and `CFBundleShortVersionString` in `app/Info.plist`; increment `CFBundleVersion`.
 3. Move the relevant `CHANGELOG.md` entries into a dated section for that version.
 4. Add `docs/releases/vVERSION.md` and `vVERSION-checklist.md`. Release notes must disclose the lack of Apple notarization and explain the per-app first-launch exception.
@@ -59,10 +59,28 @@ On an Apple Silicon Mac with Rust, Xcode Command Line Tools, and Python 3:
 Checksums use relative filenames, so downloads can be checked from the containing directory:
 
 ```sh
-shasum -a 256 -c cmd-kana-0.10.6-macos.zip.sha256
+shasum -a 256 -c cmd-kana-0.10.7-macos.zip.sha256
 ```
 
-ZIPs must be at most 100 MiB and contain only the `cmd-kana.app` tree without AppleDouble metadata. Include `LICENSE.txt` and `ThirdPartyNotices.txt` in the app resources. Keep the bundle identifier and designated signing requirement stable across updates, and retain the `--update-complete` startup acknowledgment.
+ZIPs must be at most 100 MiB and contain only the `cmd-kana.app` tree without symlinks or AppleDouble metadata. Keep the expanded size within 400 MiB and the entry count within 10,000. Include `LICENSE.txt` and `ThirdPartyNotices.txt` in the app resources. Keep the bundle identifier and designated signing requirement stable across updates, and retain the `--update-complete` startup acknowledgment.
+
+## Recheck the published files
+
+From a checkout matching the published version, use GitHub CLI to download both files into a fresh directory. This checks the actual release independently of any locally compiled ZIP.
+
+```sh
+(
+  set -eu
+  version=$(python3 scripts/check-release.py --version-only)
+  directory=$(mktemp -d)
+  trap 'rm -rf "$directory"' EXIT
+  zip="cmd-kana-$version-macos.zip"
+  gh release download "v$version" --dir "$directory" --pattern "$zip" --pattern "$zip.sha256"
+  gh release view "v$version" --json assets > "$directory/assets.json"
+  python3 scripts/check-release.py --archive "$directory/$zip" --uploaded-assets "$directory/assets.json"
+  ./scripts/verify-public-release.sh "$directory/$zip"
+)
+```
 
 ## Optional Apple notarization later
 

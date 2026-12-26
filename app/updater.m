@@ -8,11 +8,25 @@
 #include <stdlib.h>
 
 static const unsigned long long MaxArchiveSize = 100 * 1024 * 1024;
+static const NSUInteger MaxChecksumSize = 4096;
 
 static BOOL IsSHA256(NSString *value) {
     if (![value isKindOfClass:[NSString class]] || value.length != 64) return NO;
     NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"];
     return [value rangeOfCharacterFromSet:hex.invertedSet].location == NSNotFound;
+}
+
+static NSString *ChecksumForAsset(NSData *data, NSString *name) {
+    if (!data.length || data.length > MaxChecksumSize) return nil;
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSASCIIStringEncoding];
+    NSString *line = [text stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
+    // Accept a bare digest or one shasum record for this exact download.
+    if (line.length < 64) return nil;
+    NSString *sha = [line substringToIndex:64];
+    NSString *suffix = [line substringFromIndex:64];
+    if (suffix.length && ![suffix isEqualToString:[@"  " stringByAppendingString:name]] &&
+        ![suffix isEqualToString:[@" *" stringByAppendingString:name]]) return nil;
+    return IsSHA256(sha) ? sha.lowercaseString : nil;
 }
 
 static NSString *FileSHA256(NSString *path) {
@@ -145,15 +159,10 @@ static BOOL HasMatchingSignature(NSString *current, NSString *candidate) {
 }
 
 static BOOL SupportsAppleSilicon(NSString *executable) {
-    NSTask *task = [[NSTask alloc] init];
-    task.executableURL = [NSURL fileURLWithPath:@"/usr/bin/lipo"];
-    // -verify_arch consumes all following arguments as architecture names.
-    task.arguments = @[executable, @"-verify_arch", @"arm64"];
-    task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
-    task.standardError = NSFileHandle.fileHandleWithNullDevice;
-    BOOL launched = [task launchAndReturnError:NULL];
-    if (launched) [task waitUntilExit];
-    return launched && task.terminationStatus == 0;
+    // Updating a distributed app must work without Xcode Command Line Tools.
+    NSURL *url = [NSURL fileURLWithPath:executable];
+    NSArray *architectures = CFBridgingRelease(CFBundleCopyExecutableArchitecturesForURL((__bridge CFURLRef)url));
+    return [architectures containsObject:@(kCFBundleExecutableArchitectureARM64)];
 }
 
 @interface CmdKanaUpdater ()
@@ -257,6 +266,7 @@ static BOOL SupportsAppleSilicon(NSString *executable) {
     if (!asset) asset = [self assetNamed:[baseName stringByAppendingString:@".zip"] release:release tag:tag];
     NSDictionary *checksum = asset ? [self assetNamed:[asset[@"name"] stringByAppendingString:@".sha256"]
         release:release tag:tag] : nil;
+    if ([checksum[@"size"] unsignedLongLongValue] > MaxChecksumSize) checksum = nil;
     id digest = asset[@"digest"];
     NSString *sha = [digest isKindOfClass:[NSString class]] && [digest hasPrefix:@"sha256:"]
         ? [digest substringFromIndex:7] : nil;
@@ -303,16 +313,15 @@ static BOOL SupportsAppleSilicon(NSString *executable) {
     NSURLRequest *request = [self requestForURL:[NSURL URLWithString:checksum[@"browser_download_url"]]];
     [[self.session dataTaskWithRequest:request completionHandler:
         ^(NSData *data, NSURLResponse *response, NSError *error) {
-            NSString *text = data && data.length <= 4096 ? [[NSString alloc] initWithData:data encoding:NSASCIIStringEncoding] : nil;
-            NSString *sha = [text componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].firstObject;
+            NSString *sha = ChecksumForAsset(data, asset[@"name"]);
             BOOL valid = !error && [response isKindOfClass:[NSHTTPURLResponse class]] &&
-                ((NSHTTPURLResponse *)response).statusCode == 200 && IsSHA256(sha);
+                ((NSHTTPURLResponse *)response).statusCode == 200 && sha != nil;
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (!valid) {
                     [self finishWithMessage:@"更新ファイルの情報を取得できませんでした"
                         detail:@"SHA-256を確認できないため、更新を中止しました。現在のアプリはそのまま利用できます。"];
                 } else {
-                    [self downloadAsset:asset sha256:sha.lowercaseString version:version];
+                    [self downloadAsset:asset sha256:sha version:version];
                 }
             });
         }] resume];

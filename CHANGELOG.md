@@ -4,6 +4,13 @@ All notable changes are documented here. This project follows Semantic Versionin
 
 ## [Unreleased]
 
+## [0.10.7] - 2026-12-26
+
+- Check Apple Silicon support during in-app updates with Core Foundation so users do not need developer tools. Reject checksum records naming another ZIP.
+- Clean up temporary downloads after failed updates. Preserve backups on failed restoration and explain how to start a restored app if its restart fails.
+- Check the ZIP layout and limits before extraction. Verify both uploaded files against GitHub's SHA-256 digests before publishing.
+- Pin GitHub Actions to reviewed commits and check for updates weekly with Dependabot.
+
 ## [0.10.6] - 2026-12-22
 
 - Use native Kana activation when switching to Google Japanese Input or Mozc, avoiding the background input-source selection that can leave the focused IME in direct input.

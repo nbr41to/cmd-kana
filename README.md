@@ -64,13 +64,13 @@ cmd-kanaは、JISキーボードの「英数」「かな」に近い操作をUS�
 
 公式の配布先は、このリポジトリの[GitHub Releases](https://github.com/nbr41to/cmd-kana/releases)です。公開されたバージョンの変更点は[変更履歴](CHANGELOG.md)から確認できます。
 
-> **0.10.6（無料・未公証版）**
+> **0.10.7（無料・未公証版）**
 >
 > Apple Developer Programを利用せず、GitHub Releasesで配布します。Developer ID署名・Apple公証は行っていないため、初回起動時にmacOSの警告が出る場合があります。以下の「警告が表示された場合」の手順を確認してください。
 
-[**0.10.6のアプリZIPをダウンロード**](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.6/cmd-kana-0.10.6-macos.zip) · [チェックサム](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.6/cmd-kana-0.10.6-macos.zip.sha256)
+[**0.10.7のアプリZIPをダウンロード**](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.7/cmd-kana-0.10.7-macos.zip) · [チェックサム](https://github.com/nbr41to/cmd-kana/releases/download/v0.10.7/cmd-kana-0.10.7-macos.zip.sha256)
 
-**0.10.6** の[変更点](docs/releases/v0.10.6.md)と[確認状況](docs/releases/v0.10.6-checklist.md)も参照できます。公開済みの最新版とダウンロード用ファイルは[Releases](https://github.com/nbr41to/cmd-kana/releases/latest)で確認してください。
+**0.10.7** の[変更点](docs/releases/v0.10.7.md)と[確認状況](docs/releases/v0.10.7-checklist.md)も参照できます。公開済みの最新版とダウンロード用ファイルは[Releases](https://github.com/nbr41to/cmd-kana/releases/latest)で確認してください。
 
 ### 配布版をインストールする
 
@@ -93,7 +93,7 @@ macOS 11・12では「システム環境設定 → セキュリティとプラ�
 ZIPと同じ「Assets」の `.zip.sha256` を同じフォルダへ保存すると、次のようにダウンロードの整合性を確認できます。
 
 ```sh
-shasum -a 256 -c cmd-kana-0.10.6-macos.zip.sha256
+shasum -a 256 -c cmd-kana-0.10.7-macos.zip.sha256
 ```
 
 ### ソースからビルドする

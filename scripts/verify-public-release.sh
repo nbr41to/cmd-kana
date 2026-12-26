@@ -17,11 +17,10 @@ test "$(uname -s)" = Darwin || { echo "Public signature checks require macOS." >
 test "$(basename -- "$archive")" = "$expected_name" || { echo "Unexpected archive name." >&2; exit 1; }
 test -f "$archive" && test -f "$archive.sha256"
 
-archive_dir=$(CDPATH= cd -- "$(dirname -- "$archive")" && pwd)
-(cd "$archive_dir" && shasum -a 256 -c "$expected_name.sha256")
+python3 "$project_dir/scripts/check-release.py" --archive "$archive"
 temporary=$(mktemp -d "${TMPDIR:-/tmp}/cmd-kana-public.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
-ditto -x -k "$archive_dir/$expected_name" "$temporary"
+ditto -x -k "$archive" "$temporary"
 app="$temporary/cmd-kana.app"
 cmp "$project_dir/LICENSE" "$app/Contents/Resources/LICENSE.txt"
 cmp "$project_dir/app/vendor/libarchive/NOTICE.txt" "$app/Contents/Resources/ThirdPartyNotices.txt"

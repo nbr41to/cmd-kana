@@ -2,6 +2,30 @@
 #import "updater.m"
 #include <assert.h>
 
+static void TestChecksums(NSString *sha) {
+    NSString *name = @"cmd-kana-0.10.6-macos.zip";
+    for (NSString *suffix in @[@"", @"\n", @"  cmd-kana-0.10.6-macos.zip\n",
+            @" *cmd-kana-0.10.6-macos.zip\r\n"]) {
+        NSData *data = [[sha.uppercaseString stringByAppendingString:suffix] dataUsingEncoding:NSASCIIStringEncoding];
+        assert([ChecksumForAsset(data, name) isEqualToString:sha]);
+    }
+    for (NSString *suffix in @[@"  other.zip\n", @"  cmd-kana-0.10.6-macos.zip\nextra", @"0"]) {
+        NSData *data = [[sha stringByAppendingString:suffix] dataUsingEncoding:NSASCIIStringEncoding];
+        assert(!ChecksumForAsset(data, name));
+    }
+    assert(!ChecksumForAsset(nil, name));
+    assert(!ChecksumForAsset([NSMutableData dataWithLength:MaxChecksumSize + 1], name));
+}
+
+static void CompileExecutable(NSString *source, NSString *output, NSString *architecture) {
+    NSTask *compile = [[NSTask alloc] init];
+    compile.executableURL = [NSURL fileURLWithPath:@"/usr/bin/xcrun"];
+    compile.arguments = @[@"clang", @"-arch", architecture, source, @"-o", output];
+    assert([compile launchAndReturnError:NULL]);
+    [compile waitUntilExit];
+    assert(compile.terminationStatus == 0);
+}
+
 static void WriteZip(NSString *path, NSString *name, NSString *link) {
     struct archive *writer = archive_write_new();
     assert(archive_write_set_format_zip(writer) == ARCHIVE_OK);
@@ -54,18 +78,16 @@ int main(void) {
         assert(FileSHA256([root stringByAppendingPathComponent:@"missing"]) == nil);
         assert(IsSHA256(FileSHA256(input)));
         assert(!IsSHA256(@"not a checksum"));
+        TestChecksums(FileSHA256(input));
 
         NSString *source = [root stringByAppendingPathComponent:@"architecture.c"];
         NSString *executable = [root stringByAppendingPathComponent:@"architecture-test"];
         assert([@"int main(void) { return 0; }\n" writeToFile:source
             atomically:YES encoding:NSUTF8StringEncoding error:NULL]);
-        NSTask *compile = [[NSTask alloc] init];
-        compile.executableURL = [NSURL fileURLWithPath:@"/usr/bin/xcrun"];
-        compile.arguments = @[@"clang", @"-arch", @"arm64", source, @"-o", executable];
-        assert([compile launchAndReturnError:NULL]);
-        [compile waitUntilExit];
-        assert(compile.terminationStatus == 0);
+        CompileExecutable(source, executable, @"arm64");
         assert(SupportsAppleSilicon(executable));
+        CompileExecutable(source, executable, @"x86_64");
+        assert(!SupportsAppleSilicon(executable));
         assert(!SupportsAppleSilicon(input));
 
         NSString *zip = [root stringByAppendingPathComponent:@"update.zip"];

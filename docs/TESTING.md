@@ -8,7 +8,9 @@ Run the complete local gate on macOS:
 ./scripts/check.sh
 ```
 
-It verifies formatting, unit tests, Clippy warnings, release compilation, plist validity, version consistency, and the app signature. Update tests cover numeric version comparison, SHA-256, archive containment, matching/tampered code signatures, transactional replacement, and rollback after a failed startup. The installer tests use real temporary directories, including paths with spaces and Japanese characters.
+It verifies formatting, unit tests, Clippy warnings, release compilation, plist validity, version consistency, and the app signature. Update tests cover numeric version comparison, SHA-256 and checksum filenames, arm64 and Intel-only executables, archive containment, matching/tampered code signatures, transactional replacement, and rollback after a failed startup. The installer tests use real temporary directories, including paths with spaces and Japanese characters. They check cleanup after timeouts and failed launches, and backup retention when restoration fails.
+
+Run `python3 -m unittest discover -s tests -p 'test_release.py'` to test release metadata, ZIP validation and GitHub upload checks without network access or a macOS SDK. The macOS gate includes these tests. For verification against a live release, see [Recheck the published files](RELEASING.md#recheck-the-published-files).
 
 CI also checks release metadata consistency and the explicit publication plan. A correctly packaged ad-hoc-signed ZIP must pass the free-distribution gate, while checksum corruption and falsely labeling that ZIP as notarized must fail. These tests exercise a fresh extraction, checksum, bundled license notices, version/build, architecture, and the advertised minimum OS. Apple notarization is not part of the chosen free-distribution policy; use `verify-public-release.sh --notarized` only for the optional Developer ID route.
 

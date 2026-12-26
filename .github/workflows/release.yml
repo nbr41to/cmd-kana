@@ -29,9 +29,9 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '11.0'
       CODESIGN_IDENTITY: '-'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - name: Validate publication plan and existing Release
         id: plan
         env:
@@ -79,9 +79,7 @@ jobs:
         run: rustup component add rustfmt clippy
       - name: Run release checks
         if: steps.plan.outputs.publish == 'true'
-        run: |
-          ./scripts/check.sh
-          python3 -m unittest discover -s tests -p 'test_release.py'
+        run: ./scripts/check.sh
       - name: Build and verify unnotarized distribution
         if: steps.plan.outputs.publish == 'true'
         run: |
@@ -89,7 +87,7 @@ jobs:
           ./scripts/test-public-release.sh
       - name: Upload verified distribution
         if: steps.plan.outputs.publish == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cmd-kana-${{ steps.plan.outputs.version }}-unnotarized
           path: |
@@ -110,20 +108,12 @@ jobs:
           if [ "$RELEASE_STATE" = new ]; then
             gh release create "$RELEASE_TAG" "$zip" "$zip.sha256" \
               --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SOURCE" --draft \
-              --title "cmd-kana $RELEASE_VERSION（未公証版）" --notes-file "docs/releases/$RELEASE_TAG.md"
+              --title "cmd-kana ${RELEASE_VERSION}（未公証版）" --notes-file "docs/releases/$RELEASE_TAG.md"
           else
             gh release upload "$RELEASE_TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --clobber
           fi
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/cmd-kana-assets.json"
-          python3 - "$RUNNER_TEMP/cmd-kana-assets.json" "$RELEASE_VERSION" <<'PY'
-          import json
-          import sys
-          assets = {asset["name"]: asset for asset in json.load(open(sys.argv[1]))["assets"]}
-          name = f"cmd-kana-{sys.argv[2]}-macos.zip"
-          for required in (name, name + ".sha256"):
-              if required not in assets or assets[required]["size"] <= 0:
-                  sys.exit(f"Missing or empty release asset: {required}")
-          PY
+          python3 scripts/check-release.py --archive "$zip" --uploaded-assets "$RUNNER_TEMP/cmd-kana-assets.json"
       - name: Publish verified unnotarized Release
         if: steps.plan.outputs.publish == 'true'
         env:
